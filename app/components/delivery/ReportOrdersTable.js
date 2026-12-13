@@ -36,6 +36,8 @@ function buildCsv(orders) {
     "Postal code",
     "Delivery by",
     "Payment",
+    "Food Cost (EUR)",
+    "Delivery Fee (EUR)",
     "Total (EUR)",
     "Items",
     "Cancel reason",
@@ -55,6 +57,12 @@ function buildCsv(orders) {
       o.paymentMethod === "CASH_ON_DELIVERY"
         ? "Cash on delivery"
         : o.paymentMethod,
+      Number(o.menuTotal || 0)
+        .toFixed(2)
+        .replace(".", ","),
+      Number(o.deliveryFee || 0)
+        .toFixed(2)
+        .replace(".", ","),
       Number(o.totalPrice || 0)
         .toFixed(2)
         .replace(".", ","),
@@ -181,20 +189,22 @@ export default function ReportOrdersTable({ orders, from, to }) {
               <th className="px-3 py-2.5">Address</th>
               <th className="px-3 py-2.5">Delivery by</th>
               <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5">Food Cost</th>
+              <th className="px-3 py-2.5 text-right">Food Cost</th>
+              <th className="px-3 py-2.5 text-right">Delivery Fee</th>
               <th className="py-2.5 pl-3 text-right">Total</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-slate-400">
+                <td colSpan={8} className="py-10 text-center text-slate-400">
                   No orders match these filters.
                 </td>
               </tr>
             ) : (
               visible.map((o) => {
                 const s = STATUS_STYLES[o.status] || STATUS_STYLES.PENDING;
+                const fee = Number(o.deliveryFee || 0);
                 return (
                   <tr key={o.id} className="align-top hover:bg-slate-50/60">
                     <td className="py-2.5 pr-3 whitespace-nowrap">
@@ -229,8 +239,19 @@ export default function ReportOrdersTable({ orders, from, to }) {
                         {s.label}
                       </span>
                     </td>
-                    <td className="py-2.5 pl-3 text-right font-semibold whitespace-nowrap text-slate-900">
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-700">
                       {money(o.menuTotal)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      {fee > 0 ? (
+                        <span className="font-medium text-slate-800">
+                          {money(fee)}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-emerald-700">
+                          Free
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pl-3 text-right font-semibold whitespace-nowrap text-slate-900">
                       {money(o.totalPrice)}

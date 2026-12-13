@@ -5,14 +5,10 @@ import { createPortal } from "react-dom";
 
 // Save as: src/components/admin/delivery/PrintTicket.js
 //
-// A receipt-style ticket that is invisible on screen and is the ONLY thing that appears when the
-// browser prints. It is added straight to <body>, and a print rule hides everything else on the page.
-//
 //   <PrintTicket job={{ order, type }} paperWidth={80} />      type: "kitchen" | "delivery" | "full"
 
 const RESTAURANT_NAME = "Tandoori Koti";
 
-// Printable width of the roll. Printers cannot print edge to edge, so this is a bit less than the paper.
 const PAPER = {
   80: { width: "72mm", font: 12 },
   58: { width: "48mm", font: 11 },
@@ -47,7 +43,9 @@ export function makeSampleOrder() {
     postalCode: "00100",
     notes: "No onions. Door code 1234.",
     paymentMethod: "CASH_ON_DELIVERY",
-    totalPrice: 34.8,
+    menuTotal: 34.8,
+    deliveryFee: 3.0,
+    totalPrice: 37.8,
     items: [
       {
         id: "1",
@@ -69,8 +67,6 @@ function ticketCss(paperWidth) {
     .pos-print-root { display: none; }
 
     @media print {
-      /* No "size:" rule on purpose: one value would make the page square.
-         Set the paper size to your roll (80 mm or 58 mm) in the printer settings instead. */
       @page { margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
       body > *:not(.pos-print-root) { display: none !important; }
@@ -117,11 +113,23 @@ export default function PrintTicket({ job, paperWidth = 80 }) {
   const order = job?.order;
   const type = job?.type || "full";
 
-  const showCustomer = type === "delivery" || type === "full"; // the driver needs the address
-  const priced = type !== "kitchen"; // the kitchen does not need prices
+  const showCustomer = type === "delivery" || type === "full"; // delivery slip & full order
+  const priced = type !== "kitchen"; // kitchen ticket hides prices
   const bigItems = type !== "delivery";
 
   const collect = order?.paymentMethod === "CASH_ON_DELIVERY";
+
+  // Always compute accurate food total + delivery fee = grand total
+  const itemsSum =
+    order?.items?.reduce(
+      (sum, item) =>
+        sum + Number(item.unitPrice || 0) * Number(item.quantity || 0),
+      0,
+    ) || 0;
+  const foodTotal =
+    Number(order?.menuTotal) > 0 ? Number(order.menuTotal) : itemsSum;
+  const deliveryFee = Math.max(0, Number(order?.deliveryFee || 0));
+  const grandTotal = Math.round((foodTotal + deliveryFee) * 100) / 100;
 
   return createPortal(
     <div className="pos-print-root" aria-hidden="true">
@@ -165,26 +173,31 @@ export default function PrintTicket({ job, paperWidth = 80 }) {
             </div>
           ))}
 
-          {/* Customer note: allergies, door code... */}
+          {/* Customer note */}
           {order.notes && <div className="notes">NOTE: {order.notes}</div>}
 
-          {/* Total and payment (delivery slip and full order) */}
+          {/* Food total + Delivery fee + Grand total (delivery slip & full order) */}
           {showCustomer && (
             <>
               <div className="rule" />
-              {Number(order.deliveryFee) > 0 && (
-                <div className="row">
-                  <span>Delivery charge</span>
-                  <span>{money(order.deliveryFee)}</span>
-                </div>
-              )}
+              <div className="row">
+                <span>Food total</span>
+                <span>{money(foodTotal)}</span>
+              </div>
+              <div className="row">
+                <span>Delivery fee</span>
+                <span>
+                  {deliveryFee > 0 ? `+ ${money(deliveryFee)}` : "Free"}
+                </span>
+              </div>
+              <div className="rule" />
               <div className="row b lg">
                 <span>TOTAL</span>
-                <span>{money(order.totalPrice)}</span>
+                <span>{money(grandTotal)}</span>
               </div>
               <div className="c b" style={{ marginTop: "2mm" }}>
                 {collect
-                  ? `CASH ON DELIVERY - COLLECT ${money(order.totalPrice)}`
+                  ? `CASH ON DELIVERY - COLLECT ${money(grandTotal)}`
                   : order.paymentMethod}
               </div>
             </>

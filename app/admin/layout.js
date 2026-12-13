@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Cookies from "js-cookie";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  FolderKanban,
   CalendarCheck,
   CalendarClock,
   ExternalLink,
@@ -40,8 +41,13 @@ const NAV_GROUPS = [
     items: [
       { name: "Home Banner", href: "/admin/dashboard/hero", icon: ImageIcon },
       {
+        name: "Categories",
+        href: "/admin/dashboard/categories",
+        icon: FolderKanban,
+      },
+      {
         name: "Add / Edit Dish",
-        href: "/admin/dashboard/add-dish",
+        href: "/admin/dashboard/regular-menu",
         icon: UtensilsCrossed,
       },
       {
@@ -51,6 +57,12 @@ const NAV_GROUPS = [
       },
       { name: "Gallery", href: "/admin/dashboard/gallery", icon: Images },
       { name: "Set Reviews", href: "/admin/dashboard/reviews", icon: Star },
+      { name: "Showcase Menu", href: "/admin/dashboard/showcase", icon: Star },
+      {
+        name: "Featured Menu",
+        href: "/admin/dashboard/featured-menu",
+        icon: Star,
+      },
     ],
   },
   {
@@ -138,7 +150,7 @@ function SidebarContent({
         </span>
         {!collapsed && (
           <div className="min-w-0 flex-1">
-            <p className="truncate font-serif text-lg font-bold leading-tight text-[#F3E7D3]">
+            <p className="truncate text-lg font-bold leading-tight text-[#F3E7D3]">
               Tandoori Koti
             </p>
             <p className="truncate text-xs text-[#D9C6A8]/70">
@@ -204,7 +216,7 @@ function SidebarContent({
         >
           <span
             aria-hidden="true"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#3B1511] font-serif text-base font-bold text-[#F2A93B] ring-1 ring-[#F2A93B]/40"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#3B1511] text-base font-bold text-[#F2A93B] ring-1 ring-[#F2A93B]/40"
           >
             T
           </span>
@@ -406,7 +418,7 @@ export default function AdminLayout({ children }) {
             <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex">
               <span
                 aria-hidden="true"
-                className="grid h-9 w-9 place-items-center rounded-full bg-[#1C0D0A] font-serif text-base font-bold text-[#F2A93B]"
+                className="grid h-9 w-9 place-items-center rounded-full bg-[#1C0D0A] text-base font-bold text-[#F2A93B]"
               >
                 T
               </span>

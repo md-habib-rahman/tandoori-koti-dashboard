@@ -18,14 +18,10 @@ import {
 } from "lucide-react";
 import { alert } from "../../../lib/alert";
 
-// ADJUST: the admin address of the report page (src/app/admin/delivery/report/page.js)
 const REPORT_PAGE_URL = "/admin/dashboard/delivery/report";
 
-// Save as: src/components/admin/delivery/DeliveryDashboard.js
-// Mount it on an admin page, for example src/app/admin/delivery/page.js:  <DeliveryDashboard />
-
-const POLL_MS = 8000; // how often the board refreshes
-const REPEAT_BEEP_MS = 20000; // while a NEW order is waiting, beep again this often
+const POLL_MS = 8000;
+const REPEAT_BEEP_MS = 20000;
 
 const COLUMNS = [
   { id: "PENDING", title: "New", empty: "No new orders" },
@@ -42,7 +38,6 @@ export default function DeliveryDashboard() {
     });
   const sound = useAlertSound();
 
-  // Riders and delivery services used before: the choices in each card's "Delivery by" dropdown
   const [mediums, setMediums] = useState([]);
   useEffect(() => {
     let cancelled = false;
@@ -70,21 +65,18 @@ export default function DeliveryDashboard() {
   const [repeatAlert, setRepeatAlert] = useState(true);
   const [busyIds, setBusyIds] = useState(() => new Set());
   const [actionError, setActionError] = useState("");
-  const [tab, setTab] = useState("PENDING"); // which column shows on small screens
+  const [tab, setTab] = useState("PENDING");
   const [now, setNow] = useState(() => Date.now());
 
-  // Printing: paper width, "print the kitchen ticket when an order is accepted", and the ticket being printed
-  const [paperWidth, setPaperWidth] = useState(80); // 80 mm or 58 mm roll
+  const [paperWidth, setPaperWidth] = useState(80);
   const [autoPrint, setAutoPrint] = useState(false);
-  const [printJob, setPrintJob] = useState(null); // { order, type } while a ticket is being printed
+  const [printJob, setPrintJob] = useState(null);
 
-  // Keeps "5 min ago" labels fresh
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(id);
   }, []);
 
-  // Orders grouped into columns. Open orders: oldest first (they wait longest). Done: newest first.
   const grouped = useMemo(() => {
     const byOldest = (a, b) => new Date(a.createdAt) - new Date(b.createdAt);
     const byNewest = (a, b) => new Date(b.createdAt) - new Date(a.createdAt);
@@ -102,7 +94,6 @@ export default function DeliveryDashboard() {
 
   const pendingCount = grouped.PENDING.length;
 
-  // ---- Sound: beep as soon as an order we have not seen before shows up ----
   const seenRef = useRef(new Set());
   useEffect(() => {
     if (loading) return;
@@ -112,14 +103,12 @@ export default function DeliveryDashboard() {
     if (sound.enabled) sound.beep();
   }, [grouped.PENDING, loading, sound.enabled, sound.beep]);
 
-  // ---- Sound: keep beeping until every new order has been accepted or rejected ----
   useEffect(() => {
     if (!sound.enabled || !repeatAlert || pendingCount === 0) return;
     const id = setInterval(sound.beep, REPEAT_BEEP_MS);
     return () => clearInterval(id);
   }, [sound.enabled, sound.beep, repeatAlert, pendingCount]);
 
-  // ---- Browser tab title shows how many new orders are waiting ----
   useEffect(() => {
     const original = document.title;
     document.title =
@@ -131,7 +120,6 @@ export default function DeliveryDashboard() {
     };
   }, [pendingCount]);
 
-  // ---- Keep the screen awake while sound alerts are on (tablets would otherwise go to sleep) ----
   useEffect(() => {
     if (!sound.enabled || !("wakeLock" in navigator)) return;
     let lock = null;
@@ -139,9 +127,7 @@ export default function DeliveryDashboard() {
     const acquire = async () => {
       try {
         lock = await navigator.wakeLock.request("screen");
-      } catch {
-        /* not allowed right now: ignore */
-      }
+      } catch {}
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") acquire();
@@ -155,16 +141,12 @@ export default function DeliveryDashboard() {
     };
   }, [sound.enabled]);
 
-  // ---- Printing ----
-  // Remember the print settings on this device (the kitchen tablet or the counter PC)
   useEffect(() => {
     try {
       const savedWidth = Number(localStorage.getItem("delivery-print-width"));
       if (savedWidth === 58 || savedWidth === 80) setPaperWidth(savedWidth);
       setAutoPrint(localStorage.getItem("delivery-auto-print") === "1");
-    } catch {
-      /* storage blocked: keep the defaults */
-    }
+    } catch {}
   }, []);
 
   const changePaperWidth = (width) => {
@@ -181,7 +163,6 @@ export default function DeliveryDashboard() {
     } catch {}
   };
 
-  // Show the ticket (it is only visible when printing), open the print dialog, then clear it
   const printOrder = (order, type) => setPrintJob({ order, type });
 
   useEffect(() => {
@@ -190,7 +171,6 @@ export default function DeliveryDashboard() {
     const clear = () => setPrintJob(null);
     window.addEventListener("afterprint", clear, { once: true });
 
-    // Two frames, so the ticket is on the page before the browser takes its snapshot
     let frame2;
     const frame1 = requestAnimationFrame(() => {
       frame2 = requestAnimationFrame(() => window.print());
@@ -203,9 +183,38 @@ export default function DeliveryDashboard() {
     };
   }, [printJob]);
 
+  // ---- Save delivery fee standalone ----
+  const handleUpdateFee = async (order, deliveryFee) => {
+    setActionError("");
+    setBusyIds((prev) => new Set(prev).add(order.id));
+    try {
+      const res = await request({
+        method: "PATCH",
+        url: `/delivery/admin/orders/${order.id}/fee`,
+        data: { deliveryFee },
+      });
+      if (res?.data) {
+        replaceOrder(res.data);
+        return res.data;
+      }
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message ||
+          "Could not save delivery fee. Please try again.",
+      );
+      if (err.response?.status === 409) refresh();
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(order.id);
+        return next;
+      });
+    }
+    return null;
+  };
+
   // ---- Change an order's status ----
   const handleChangeStatus = async (order, status, extra = {}) => {
-    // let cancelReason;
     if (status === "CANCELLED") {
       const isCancel = await alert.confirm({
         title: "Are you sure?",
@@ -214,10 +223,10 @@ export default function DeliveryDashboard() {
         cancelText: "No",
       });
       if (!isCancel.isConfirmed) return;
-
-      setActionError("");
-      setBusyIds((prev) => new Set(prev).add(order.id));
     }
+
+    setActionError("");
+    setBusyIds((prev) => new Set(prev).add(order.id));
 
     try {
       const res = await request({
@@ -228,7 +237,16 @@ export default function DeliveryDashboard() {
       if (res?.data) {
         replaceOrder(res.data);
 
-        // The name used now moves to the top of the dropdown (a new name joins it)
+        if (
+          status === "OUT_FOR_DELIVERY" &&
+          Number(res.data.deliveryFee || 0) === 0
+        ) {
+          alert.toast(
+            `Order #${res.data.orderNumber} is going with free delivery`,
+            "info",
+          );
+        }
+
         const used = res.data.deliveryMedium;
         if (used && status === "OUT_FOR_DELIVERY") {
           setMediums((prev) => [
@@ -236,16 +254,16 @@ export default function DeliveryDashboard() {
             ...prev.filter((m) => m.toLowerCase() !== used.toLowerCase()),
           ]);
         }
-        // "Accept order" moves a new order to PREPARING: print its kitchen ticket right away
-        if (autoPrint && status === "PREPARING")
+
+        if (autoPrint && status === "PREPARING") {
           printOrder(res.data, "kitchen");
+        }
       }
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           "Could not update the order. Please try again.",
       );
-      // The order may have been changed by someone else: reload the board
       if (err.response?.status === 409) refresh();
     } finally {
       setBusyIds((prev) => {
@@ -260,7 +278,6 @@ export default function DeliveryDashboard() {
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-5 px-3 sm:px-4 py-4">
-      {/* The ticket that gets printed. Invisible on screen; added to <body> so printing shows only this. */}
       <PrintTicket job={printJob} paperWidth={paperWidth} />
 
       {/* ---------------- Header ---------------- */}
@@ -499,6 +516,7 @@ export default function DeliveryDashboard() {
                       now={now}
                       busy={busyIds.has(order.id)}
                       onChangeStatus={handleChangeStatus}
+                      onUpdateFee={handleUpdateFee}
                       onPrint={printOrder}
                       mediums={mediums}
                     />

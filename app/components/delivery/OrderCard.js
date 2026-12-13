@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Bike,
+  Check,
   Clock,
+  Euro,
   Loader2,
   MapPin,
   Phone,
@@ -14,9 +16,8 @@ import { CAN_CANCEL, NEXT_ACTION, STATUS_STYLES } from "./deliveryStatus";
 import PrintMenu from "./PrintMenu";
 import DeliveryMediumCombobox from "./DeliveryMediumCombobox";
 
-// Save as: src/components/admin/delivery/OrderCard.js
-
 const money = (value) => `€${Number(value || 0).toFixed(2)}`;
+const FEE_PRESETS = [0, 3, 5, 8];
 
 function timeAgo(createdAt, now) {
   const minutes = Math.max(
@@ -29,13 +30,12 @@ function timeAgo(createdAt, now) {
   return { text: `${hours} h ${minutes % 60} min ago`, minutes };
 }
 
-// order: a delivery order with its items. now: current time in ms (updates every 30 s in the parent)
-//   mediums: names of riders and delivery services used before (for the dropdown)
 export default function OrderCard({
   order,
   now,
   busy,
   onChangeStatus,
+  onUpdateFee,
   onPrint,
   mediums = [],
 }) {
@@ -43,16 +43,84 @@ export default function OrderCard({
   const next = NEXT_ACTION[order.status];
   const canCancel = CAN_CANCEL.includes(order.status);
   const isNew = order.status === "PENDING";
-
-  console.log(order)
-
-  // While an order is being prepared, staff choose who will deliver it
   const isPreparing = order.status === "PREPARING";
+  const canEditFee = isNew || isPreparing;
+
   const [medium, setMedium] = useState(order.deliveryMedium || "");
+  const [isEditingFee, setIsEditingFee] = useState(false);
+
+  const savedFee = Math.round(Number(order.deliveryFee ?? 0) * 100) / 100;
+  const [feeInput, setFeeInput] = useState(() =>
+    savedFee > 0 ? String(savedFee) : "",
+  );
+
+  // Sync from server poll ONLY when user is not actively typing in the input
+  useEffect(() => {
+    if (!isEditingFee) {
+      setFeeInput(savedFee > 0 ? String(savedFee) : "");
+    }
+  }, [savedFee, isEditingFee]);
+
   const mediumMissing = isPreparing && medium.trim() === "";
 
+  const itemsSum =
+    order.items?.reduce(
+      (sum, i) => sum + Number(i.unitPrice || 0) * Number(i.quantity || 0),
+      0,
+    ) || 0;
+  const foodTotal =
+    Number(order.menuTotal) > 0 ? Number(order.menuTotal) : itemsSum;
+
+  const parsedFee =
+    feeInput.trim() === ""
+      ? 0
+      : Math.round(Math.max(0, Number(feeInput.replace(",", ".")) || 0) * 100) /
+        100;
+
+  const isFeeDirty = canEditFee && parsedFee !== savedFee;
+
+  const displayFee = canEditFee ? parsedFee : savedFee;
+  const displayTotal = canEditFee
+    ? Math.round((foodTotal + parsedFee) * 100) / 100
+    : Number(order.totalPrice || foodTotal + savedFee);
+
+  const commitFee = async (targetFee) => {
+    const cleanFee =
+      Math.round(Math.max(0, Number(targetFee) || 0) * 100) / 100;
+    if (!onUpdateFee || cleanFee === savedFee) return;
+    await onUpdateFee(order, cleanFee);
+  };
+
+  // Build an up-to-date order snapshot for printing, and persist if dirty
+  const handlePrintWithLiveFee = async (ord, type) => {
+    let latestOrder = {
+      ...ord,
+      menuTotal: foodTotal,
+      deliveryFee: displayFee,
+      totalPrice: displayTotal,
+    };
+    if (isFeeDirty && onUpdateFee) {
+      const updated = await onUpdateFee(order, parsedFee);
+      if (updated) latestOrder = updated;
+    }
+    onPrint(latestOrder, type);
+  };
+
+  const handleAdvance = () => {
+    if (!next) return;
+    const extra = {};
+
+    if (canEditFee) {
+      extra.deliveryFee = parsedFee;
+    }
+    if (next.to === "OUT_FOR_DELIVERY") {
+      extra.deliveryMedium = medium.trim();
+    }
+
+    onChangeStatus(order, next.to, extra);
+  };
+
   const waited = timeAgo(order.createdAt, now);
-  // A new order that waits too long turns red so nobody misses it
   const waitColor = isNew
     ? waited.minutes >= 10
       ? "text-rose-600"
@@ -90,7 +158,9 @@ export default function OrderCard({
           >
             {style.label}
           </span>
-          {onPrint && <PrintMenu order={order} onPrint={onPrint} />}
+          {onPrint && (
+            <PrintMenu order={order} onPrint={handlePrintWithLiveFee} />
+          )}
         </div>
       </header>
 
@@ -142,7 +212,7 @@ export default function OrderCard({
         ))}
       </ul>
 
-      {/* Customer note (allergies, door code...) */}
+      {/* Customer note */}
       {order.notes && (
         <p className="mt-3 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <AlertTriangle
@@ -160,19 +230,126 @@ export default function OrderCard({
         </p>
       )}
 
-      {/* Total and payment */}
-      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-        <span className="text-xs font-semibold text-slate-500">
-          {order.paymentMethod === "CASH_ON_DELIVERY"
-            ? "Pay on delivery"
-            : order.paymentMethod}
-        </span>
-        <span className="text-lg font-bold text-slate-900">
-          {money(order.totalPrice)}
-        </span>
+      {/* Manual Delivery Fee Input (Editable & Auto-Saved in PENDING & PREPARING) */}
+      {canEditFee && (
+        <div className="mt-3 border-t border-slate-100 pt-3">
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor={`fee-${order.id}`}
+              className="text-xs font-semibold text-slate-700"
+            >
+              Delivery fee (€)
+            </label>
+            <span className="text-[11px] text-slate-400">
+              {isFeeDirty ? "Unsaved — press Save or Enter" : "Blank = Free"}
+            </span>
+          </div>
+
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <Euro
+                size={14}
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                id={`fee-${order.id}`}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.50"
+                placeholder="0.00 (Free)"
+                value={feeInput}
+                disabled={busy}
+                onFocus={() => setIsEditingFee(true)}
+                onChange={(e) => setFeeInput(e.target.value)}
+                onBlur={() => {
+                  setIsEditingFee(false);
+                  if (isFeeDirty) commitFee(parsedFee);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 py-1.5 pl-7 pr-2 text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+              />
+            </div>
+
+            {isFeeDirty && (
+              <button
+                type="button"
+                disabled={busy}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setIsEditingFee(false);
+                  commitFee(parsedFee);
+                }}
+                title="Save delivery fee"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Check size={13} aria-hidden="true" />
+                Save
+              </button>
+            )}
+          </div>
+
+          {/* Quick-tap fee presets: clicking saves immediately */}
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {FEE_PRESETS.map((preset) => {
+              const isSelected = parsedFee === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setIsEditingFee(false);
+                    setFeeInput(preset === 0 ? "" : String(preset));
+                    commitFee(preset);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                    isSelected
+                      ? "border-amber-600 bg-amber-600 text-white"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {preset === 0 ? "Free (€0)" : `€${preset}`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Subtotal & Grand Total */}
+      <div className="mt-3 space-y-1 border-t border-slate-100 pt-3">
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span>
+            Food: {money(foodTotal)} + Delivery:{" "}
+            {displayFee > 0 ? (
+              <span className="font-semibold text-slate-700">
+                {money(displayFee)}
+              </span>
+            ) : (
+              <span className="font-semibold text-emerald-700">Free</span>
+            )}
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-500">
+            {order.paymentMethod === "CASH_ON_DELIVERY"
+              ? "Pay on delivery"
+              : order.paymentMethod}
+          </span>
+          <span className="text-lg font-bold text-slate-900">
+            {money(displayTotal)}
+          </span>
+        </div>
       </div>
 
-      {/* Who delivers: chosen while preparing, shown afterwards */}
+      {/* Who delivers */}
       {isPreparing && (
         <div className="mt-3 border-t border-slate-100 pt-3">
           <DeliveryMediumCombobox
@@ -206,15 +383,7 @@ export default function OrderCard({
           {next && (
             <button
               type="button"
-              onClick={() =>
-                onChangeStatus(
-                  order,
-                  next.to,
-                  next.to === "OUT_FOR_DELIVERY"
-                    ? { deliveryMedium: medium.trim() }
-                    : {},
-                )
-              }
+              onClick={handleAdvance}
               disabled={
                 busy || (next.to === "OUT_FOR_DELIVERY" && mediumMissing)
               }
