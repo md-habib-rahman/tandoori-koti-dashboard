@@ -26,7 +26,7 @@ jobs:
             cd /var/www/tandoori-koti/tandoori-koti-dashboard
             git fetch origin main
             git reset --hard origin/main
-            npm ci
+            npm install --no-audit --no-fund
             npm run build
             pm2 restart tandoori-koti-dashboard --update-env
             pm2 save
